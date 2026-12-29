@@ -10,6 +10,7 @@ Request bodies are capped at 64 KB. Errors are `{ "error": { "code", "message", 
 | GET | `/api/auth/state` | - | `{ configured, loggedIn, reenrol, csrf?, inbox }` |
 | POST | `/api/auth/login` | Origin | `{ passcode, code }` or `{ passcode, recovery }`. First login is `{ passcode, setup }` (the one-time code printed by `inbox set-passcode`) and returns `{ enrol }` (QR data) instead of a session |
 | POST | `/api/auth/enrol/confirm` | Origin | `{ id, code }`. Returns 8 recovery codes once and revokes other sessions |
+| POST | `/api/auth/recovery/new` | session, CSRF | `{ passcode, code }`. Replaces all recovery codes and returns the 8 new ones once. Rate-limited like a login |
 | POST | `/api/auth/enrol/start` | session, CSRF | Re-enrol the authenticator |
 | POST | `/api/auth/logout` | session, CSRF | This browser |
 | POST | `/api/auth/logout-all` | session, CSRF | Every session |

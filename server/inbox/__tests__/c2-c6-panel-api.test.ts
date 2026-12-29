@@ -163,3 +163,16 @@ test('C10 feature flag off: inbox routes 404, auth still mounted, flag on needs 
   } finally { await x.close(); }
 });
 void badge;
+
+test('C3 the list shows goals with and without a project unless a project filter is sent', async () => {
+  const withP = A.createMacro(ctx(), PLANNER, { title: 'has a project', project: 'project-list' }).id;
+  const without = A.createMacro(ctx(), PLANNER, { title: 'has none' }).id;
+  const ids = async (q: string) => ((await c.get(`/api/inbox/items${q}`)).body.items as Array<{ id: string }>).map((m) => m.id);
+  for (const q of ['', '?view=wip', '?view=all']) {
+    const got = await ids(q);
+    assert.ok(got.includes(withP) && got.includes(without), `both goals with "${q}"`);
+  }
+  assert.deepEqual(await ids('?project=project-list'), [withP]);
+  const none = await ids('?project=none');
+  assert.ok(none.includes(without) && !none.includes(withP));
+});

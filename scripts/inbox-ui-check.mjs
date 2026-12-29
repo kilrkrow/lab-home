@@ -1,6 +1,7 @@
 // Inbox UI check (C7, C8, C9, C10, C11 UI parts, and the mockup match). Local only, not CI.
 //
 //   npm run build && npm run broker:bundle
+//   (INBOX_UI_CHROME=<path to a Chrome or Edge program> if Playwright's own browser is not installed)
 //   INBOX_UI_OUT=/path/for/evidence [INBOX_MOCKUP_DIR=/path/to/mockups] node --import tsx scripts/inbox-ui-check.mjs
 //
 // Runs the real bundled broker on 127.0.0.1 with fictional fixtures (scripts/inbox-fixture.ts),
@@ -70,7 +71,7 @@ const STUBS = {
   '/api/status': {}, '/api/repos': [], '/api/issues': [],
 };
 
-const browser = await chromium.launch({ executablePath: fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined, headless: true });
+const browser = await chromium.launch({ executablePath: process.env.INBOX_UI_CHROME ? process.env.INBOX_UI_CHROME : fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined, headless: true });
 
 async function newPage(b, width, { login = true, height = 900, reduced = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, timezoneId: 'America/Los_Angeles', locale: 'en-US', reducedMotion: reduced ? 'reduce' : 'no-preference' });
@@ -172,7 +173,10 @@ const measure = {
       window.scrollTo(0, y); if (pnl) pnl.scrollTop = y;
       await new Promise((res) => requestAnimationFrame(res));
       const vl = r('.app-version');
-      for (const c of document.querySelectorAll('.ib-panel :is(button, a, input, select, textarea)')) if (inter(c.getBoundingClientRect(), vl)) covered.push((c.textContent || '').trim().slice(0, 20));
+      // The docked panel scrolls: only the part of a control inside the panel's box is on screen.
+      const box = pnl && getComputedStyle(pnl).overflowY !== 'visible' ? pnl.getBoundingClientRect() : { top: -Infinity, bottom: Infinity };
+      const seen = (c) => { const q = c.getBoundingClientRect(); return { left: q.left, right: q.right, top: Math.max(q.top, box.top), bottom: Math.min(q.bottom, box.bottom) }; };
+      for (const c of document.querySelectorAll('.ib-panel :is(button, a, input, select, textarea)')) if (((q) => q.bottom > q.top && inter(q, vl))(seen(c))) covered.push((c.textContent || '').trim().slice(0, 20));
     }
     window.scrollTo(0, 0); if (pnl) pnl.scrollTop = 0;
     return { headerPanel, controlsUnderVersion: covered };
@@ -300,7 +304,7 @@ try {
     await page.screenshot({ path: path.join(OUT, 'panel-all-390.png') });
     await page.click('.ib-toggle button:has-text("wip")');
     await page.waitForTimeout(300);
-    await page.click('.ib-macro >> nth=0 >> button:has-text("Complete...")');
+    await page.click('.ib-macro:has(#t-dove-tango-1) >> button:has-text("Complete...")');
     await page.waitForSelector('.ib-confirm');
     const cc = await page.textContent('.ib-confirm');
     check('C2 cascade dialog names the id and the open count', /Complete dove-tango-1\?/.test(cc) && /3 micro tasks are still wip/.test(cc) && /Complete goal and all 3 micros/.test(cc), cc);
@@ -309,7 +313,7 @@ try {
     await page.keyboard.press('Escape');
     check('C2 Esc cancels the confirm', await page.evaluate(() => !document.querySelector('.ib-confirm')));
     const order = await page.$$eval('.ib-macro >> nth=0', () => 0).catch(() => 0); void order;
-    const microOrder = await page.$$eval('.ib-macro:first-of-type .ib-micro', (e) => e.map((x) => x.classList.contains('ib-done')));
+    const microOrder = await page.$$eval('.ib-macro:has(#t-dove-tango-1) .ib-micro', (e) => e.map((x) => x.classList.contains('ib-done')));
     check('C6 micros: complete ones last', microOrder.length === 4 && microOrder[3] === true && !microOrder.slice(0, 3).some(Boolean), JSON.stringify(microOrder));
     const pr = await page.$eval('a.ib-pr', (a) => ({ href: a.getAttribute('href'), rel: a.getAttribute('rel') }));
     check('C6 links render with rel=noopener noreferrer and the stored URL', pr.rel === 'noopener noreferrer' && /^https:\/\/example\.com\//.test(pr.href), JSON.stringify(pr));
@@ -375,7 +379,7 @@ try {
     });
     await compareMockup('03-cascade', '03-toggle-complete-all.html', 390, async () => {
       const n = await newPage(main, 390, { height: 1024 }); await goto(n.page, main); await openPanel(n.page);
-      await n.page.click('.ib-macro >> nth=0 >> button:has-text("Complete...")'); await n.page.waitForSelector('.ib-confirm');
+      await n.page.click('.ib-macro:has(#t-dove-tango-1) >> button:has-text("Complete...")'); await n.page.waitForSelector('.ib-confirm');
       await n.page.evaluate(() => document.querySelector('.ib-confirm').scrollIntoView({ block: 'center' })); return { page: n.page, b: main };
     }, { skip: ['action button'], extra: [['confirm button', 'div[style*="--bad"] .btn', '.ib-confirm .ib-btn']] });
     await compareMockup('05-header-desktop', '05-header-desktop.html', 1280, async () => { const n = await newPage(main, 1280, { height: 608 }); await goto(n.page, main); await openPanel(n.page); return { page: n.page, b: main }; });

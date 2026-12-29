@@ -2,7 +2,7 @@
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, api, itemPath } from './api';
-import { ActionBar, CascadeConfirm, DueChip, LinkOut, PriorityChip, Tag, type CardActions } from './Cards';
+import { ActionBar, AddTask, CascadeConfirm, DueChip, LinkOut, PriorityChip, Tag, type CardActions } from './Cards';
 import { isoToLocal, localToIso, microSuffix, shortDate } from './format';
 import type { Detail as DetailT, Item } from './types';
 
@@ -89,8 +89,9 @@ export function Detail({ id, now, agents, act, onBack, reloadKey, onChanged }: {
             ))}
           </ul>
         )}
+        {wip && it.kind === 'macro' && <AddTask goal={it} act={act} />}
         {asking
-          ? <CascadeConfirm item={it} openMicros={openMicros} busy={false} onCancel={() => setAsking(false)}
+          ? <CascadeConfirm item={it} openMicros={openMicros} noMicros={d.micros.length === 0} busy={false} onCancel={() => setAsking(false)}
               onConfirm={() => void act.complete(it, openMicros).finally(() => setAsking(false))} />
           : <ActionBar item={{ ...it, needs_planning: it.kind === 'macro' && wip && !it.assignee && d.micros.length === 0 }} micros={d.micros} agents={agents} act={act} onAsk={() => setAsking(true)} />}
         {wip && (

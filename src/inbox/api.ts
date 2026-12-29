@@ -49,9 +49,10 @@ export async function api<T>(method: 'GET' | 'POST', path: string, body?: unknow
     if (r.status === 401 || e?.code === 'reenrol_required') void refreshAuth();
     throw new ApiError(r.status, e?.code ?? 'http_' + r.status, e?.message ?? `Request failed (${r.status})`, e?.details);
   }
-  // Login and enrolment responses carry a fresh CSRF token.
+  // Login and enrolment responses carry a fresh CSRF token. They do not switch the page to
+  // "logged in": the login form does that with refreshAuth(), after showing the recovery codes.
   const csrf = (j as { csrf?: unknown } | null)?.csrf;
-  if (typeof csrf === 'string') { auth = { ...auth, csrf, authenticated: true }; emit(); }
+  if (typeof csrf === 'string') { auth = { ...auth, csrf }; emit(); }
   return j as T;
 }
 

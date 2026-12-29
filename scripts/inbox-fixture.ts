@@ -2,6 +2,7 @@
 // The fixed clock is Saturday 2026-12-05 09:00 in America/Los_Angeles (17:00 UTC).
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as A from '../server/inbox/actions.ts';
 import type { Actor } from '../server/inbox/policy.ts';
 import { openStore } from '../server/inbox/store.ts';
@@ -88,7 +89,8 @@ export function seed(dir: string, variant: Variant): void {
   store.db.close();
 }
 
-if (process.argv[2]) {
+// Only when run directly: importers have command-line arguments of their own.
+if (process.argv[2] && process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [dir, variant] = process.argv.slice(2);
   fs.mkdirSync(path.resolve(dir), { recursive: true });
   seed(path.resolve(dir), (variant ?? 'main') as Variant);

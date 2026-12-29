@@ -234,7 +234,7 @@ export class InboxHttp {
         authenticated: !!s, reenrol: s?.reenrol ?? false, csrf: s?.csrf ?? null, setupPending: st.setupPending,
       });
     }
-    const routes = ['/api/auth/login', '/api/auth/enrol/start', '/api/auth/enrol/confirm', '/api/auth/logout', '/api/auth/logout-all'];
+    const routes = ['/api/auth/login', '/api/auth/enrol/start', '/api/auth/enrol/confirm', '/api/auth/recovery/new', '/api/auth/logout', '/api/auth/logout-all'];
     if (!routes.includes(pathname)) return err(res, 404, 'not_found', 'not found');
     if (method !== 'POST') return err(res, 405, 'method_not_allowed', 'POST only', undefined, { allow: 'POST' });
     if (!auth) return err(res, 404, 'not_found', 'owner login is not configured');
@@ -259,6 +259,9 @@ export class InboxHttp {
       if (!s) return err(res, 401, 'unauthenticated', 'log in first');
       if (!csrfOk(req, s.csrf)) return err(res, 403, 'csrf', 'missing or wrong CSRF header');
       if (pathname === '/api/auth/enrol/start') return send(res, 200, { enrol: auth.startReenrol(token!) });
+      if (pathname === '/api/auth/recovery/new') {
+        return send(res, 200, { recoveryCodes: await auth.newRecoveryCodes(token!, { passcode: body.passcode, code: body.code }, clientKey(req)) });
+      }
       if (pathname === '/api/auth/logout') { auth.logout(token); return send(res, 200, { ok: true }, { 'set-cookie': clearCookie }); }
       auth.revokeSessions();
       return send(res, 200, { ok: true }, { 'set-cookie': clearCookie });
@@ -299,7 +302,9 @@ export class InboxHttp {
       if (method === 'GET') {
         if (parts[0] === 'items' && parts.length === 1) {
           return send(res, 200, listView(ctx.db, this.now(), toFilter({
-            view: q.get('view'), assignee: q.get('assignee'), priority: q.get('priority'), project: q.get('project'),
+            view: q.get('view'), assignee: q.get('assignee'), priority: q.get('priority'),
+            // An absent parameter means any project; null would mean "no project".
+            project: q.get('project') ?? undefined,
             ready: q.get('ready'), needs_planning: q.get('needs_planning'),
           })));
         }

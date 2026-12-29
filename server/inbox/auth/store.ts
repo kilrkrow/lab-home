@@ -328,6 +328,31 @@ export class AuthStore {
     });
   }
 
+  /**
+   * Replaces every recovery code. A session alone is not enough: it takes the passcode and an
+   * unused authenticator code, checked and rate-limited exactly like a login. Recovery codes and
+   * sessions waiting for re-enrolment cannot do it.
+   */
+  async newRecoveryCodes(sessionToken: string, input: { passcode?: unknown; code?: unknown }, client = 'local'): Promise<string[]> {
+    const pre = this.read();
+    this.assertNotLocked(pre, client);
+    const passOk = await checkPasscode(pre.passcode, input.passcode);
+    const codes = Array.from({ length: RECOVERY_CODES }, recoveryCode);
+    const hashed = codes.map(hashRecovery);
+    return this.mutate((s) => {
+      this.assertNotLocked(s, client);
+      const sess = this.find(s, sessionToken);
+      if (!sess) throw new AuthError('unauthenticated', 'log in first');
+      if (sess.reenrol || !s.totp) throw new AuthError('reenrol_required', 'set up the authenticator again first');
+      if (!passOk || !s.passcode || s.passcode.hash !== pre.passcode?.hash) this.fail(s, client);
+      const step = verifyTotp(s.totp.secret, input.code, this.now(), s.totp.lastStep);
+      if (step === null) this.fail(s, client);
+      s.totp.lastStep = step;
+      s.recovery = hashed;
+      return codes;
+    });
+  }
+
   private alive(x: Session, now: number): boolean {
     return now - x.last < IDLE_MS && now - x.created < ABSOLUTE_MS;
   }

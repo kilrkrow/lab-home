@@ -7,7 +7,7 @@ import { MacroCard, type CardActions } from './Cards';
 import { Detail } from './Detail';
 import { localToIso } from './format';
 import { useInboxList } from './hooks';
-import { LoginFlow } from './Login';
+import { LoginFlow, NewRecoveryCodes } from './Login';
 import { Menu } from './Menu';
 import { NO_FILTERS, type Filters, type Item, type View } from './types';
 
@@ -20,6 +20,7 @@ export function InboxPanel({ itemId, onOpenItem, onClose, docked, onBadge }: {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const { data, error, reload } = useInboxList(authed && state.inbox, view, filters);
   const [flash, setFlash] = useState<string | null>(null);
+  const [newCodes, setNewCodes] = useState(false);
   const [creating, setCreating] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
@@ -51,6 +52,7 @@ export function InboxPanel({ itemId, onOpenItem, onClose, docked, onBadge }: {
       if (open !== expectedOpen) throw new ApiError(409, 'stale_version', `The number of open micros changed to ${open}; check again.`);
       await api('POST', itemPath(it.id, 'complete'), { version: fresh.item.version, ...(open ? { cascade: { openMicros: open } } : {}) });
     }),
+    addTask: async (it, title) => { await api('POST', itemPath(it.id, 'micros'), { title }); changed(); },
     reopen: (it) => guard(() => post(it, 'reopen')),
     assign: (it, to) => guard(() => post(it, 'assign', { assignee: to })),
     priority: (it, p) => guard(() => post(it, 'priority', { priority: p })),
@@ -78,13 +80,17 @@ export function InboxPanel({ itemId, onOpenItem, onClose, docked, onBadge }: {
         <div className="ib-h2-actions">
           {authed && state.inbox && <button type="button" className="ib-icon" aria-label="New goal" title="New goal" onClick={() => { setCreating(!creating); onOpenItem(null); }}><Plus size={20} /></button>}
           {authed && <Menu className="ib-icon" chevron={false} ariaLabel="Account" label={<LogOut size={18} aria-hidden="true" />}
-            options={[{ value: 'this', label: 'Log out' }, { value: 'all', label: 'Log out everywhere' }]}
-            onPick={(v) => void api('POST', v === 'all' ? '/api/auth/logout-all' : '/api/auth/logout', {}).finally(() => void refreshAuth())} />}
+            options={[{ value: 'codes', label: 'New recovery codes' }, { value: 'this', label: 'Log out' }, { value: 'all', label: 'Log out everywhere' }]}
+            onPick={(v) => {
+              if (v === 'codes') { setNewCodes(true); return; }
+              setNewCodes(false);
+              void api('POST', v === 'all' ? '/api/auth/logout-all' : '/api/auth/logout', {}).finally(() => void refreshAuth());
+            }} />}
           <button type="button" className="ib-icon ib-close" aria-label="Close inbox" onClick={onClose}><X size={20} /></button>
         </div>
       </div>
 
-      {!authed ? <LoginFlow onDone={changed} /> : !state.inbox ? (
+      {!authed ? <LoginFlow onDone={changed} /> : newCodes ? <NewRecoveryCodes onDone={() => setNewCodes(false)} /> : !state.inbox ? (
         <p className="ib-note">The inbox is turned off on this server. Run <code>inbox enable</code> to turn it on.</p>
       ) : itemId ? (
         <Detail id={itemId} now={now} agents={agents} act={act} reloadKey={detailKey} onChanged={reload} onBack={() => onOpenItem(null)} />

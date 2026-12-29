@@ -63,6 +63,35 @@ test('C1b enrolment order: passcode alone gives a ticket and no cookie; file is 
   } finally { await h.close(); }
 });
 
+test('C1b new recovery codes need the session, the passcode and an unused app code; the old ones stop working', async () => {
+  const h = await startHarness();
+  const url = '/api/auth/recovery/new';
+  try {
+    const { c, secret, codes } = await h.enrol();
+    h.clock.t += 31_000;
+    const good = () => ({ passcode: PASS, code: h.code(secret) });
+    assert.equal((await h.client().post(url, good())).status, 401, 'no session');
+    assert.equal((await c.post(url, good(), { 'x-inbox-csrf': 'wrong' })).body.error.code, 'csrf');
+    assert.equal((await c.post(url, {})).body.error.code, 'invalid_credentials', 'a session alone is not enough');
+    assert.equal((await c.post(url, { ...good(), passcode: 'not-the-passcode' })).status, 401);
+    assert.equal((await c.post(url, { passcode: PASS, code: codes[0] })).status, 401, 'a recovery code does not count');
+    const ok = await c.post(url, good());
+    assert.equal(ok.status, 200); assert.equal(ok.body.recoveryCodes.length, 8);
+    assert.ok(!ok.body.recoveryCodes.some((x: string) => codes.includes(x)));
+    const raw = fs.readFileSync(path.join(h.dir, 'auth.json'), 'utf8');
+    for (const rc of ok.body.recoveryCodes) assert.ok(!raw.includes(rc));
+    assert.equal((await c.post(url, good())).status, 401, 'the same app code cannot be used twice');
+    assert.equal((await c.get('/api/inbox/items')).status, 200, 'the session stays');
+    assert.equal((await h.client().post('/api/auth/login', { passcode: PASS, recovery: codes[1] })).status, 429, 'five wrong tries, counted with logins, lock the client');
+    h.clock.t += 15 * 60_000 + 1;
+    assert.equal((await h.client().post('/api/auth/login', { passcode: PASS, recovery: codes[1] })).status, 401, 'old codes are gone');
+    const re = h.client();
+    assert.equal((await re.post('/api/auth/login', { passcode: PASS, recovery: ok.body.recoveryCodes[0] })).body.reenrol, true);
+    h.clock.t += 31_000;
+    assert.equal((await re.post(url, good())).body.error.code, 'reenrol_required', 'a recovery login cannot mint more codes');
+  } finally { await h.close(); }
+});
+
 test('C1b reset-totp and set-passcode revoke every session; old codes and old passcode fail', async () => {
   const h = await startHarness();
   try {

@@ -17,6 +17,50 @@ function errText(e: unknown): string {
   return 'Network error. Try again.';
 }
 
+function RecoveryCodes({ codes, onSaved }: { codes: string[]; onSaved: () => void }) {
+  return (
+    <div className="ib-auth" role="region" aria-label="Recovery codes">
+      <h3 className="ib-auth-title">Save your recovery codes</h3>
+      <p className="ib-note">Each code works once if you lose the authenticator. They are shown only now.</p>
+      <ol className="ib-codes">{codes.map((c) => <li key={c}><code>{c}</code></li>)}</ol>
+      <div className="ib-actions"><button type="button" className="ib-btn ib-primary" onClick={onSaved}>I saved them</button></div>
+    </div>
+  );
+}
+
+/** For an owner who is logged in: replaces all recovery codes after the passcode and a new app code. */
+export function NewRecoveryCodes({ onDone }: { onDone: () => void }) {
+  const [passcode, setPasscode] = useState('');
+  const [code, setCode] = useState('');
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (codes) return <RecoveryCodes codes={codes} onSaved={onDone} />;
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    api<{ recoveryCodes: string[] }>('POST', '/api/auth/recovery/new', { passcode, code: code.trim() })
+      .then((r) => { setPasscode(''); setCode(''); setCodes(r.recoveryCodes); })
+      .catch((x) => setError(errText(x)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <form className="ib-auth" onSubmit={submit} aria-label="New recovery codes">
+      <h3 className="ib-auth-title">Get new recovery codes</h3>
+      <p className="ib-note">You get 8 new codes, and any old ones stop working. If you logged in less than a minute ago, wait for the app to show a new 6-digit code: each one works once.</p>
+      <label className="ib-field"><span>Passcode</span>
+        <input type="password" autoComplete="current-password" value={passcode} onChange={(e) => setPasscode(e.target.value)} required /></label>
+      <label className="ib-field"><span>6-digit code</span>
+        <input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} required /></label>
+      {error && <p className="ib-error" role="alert">{error}</p>}
+      <div className="ib-actions">
+        <button className="ib-btn ib-primary" disabled={busy}>Get new codes</button>
+        <button type="button" className="ib-btn" onClick={onDone}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
 export function LoginFlow({ onDone }: { onDone?: () => void }) {
   const { state } = useAuth();
   const [passcode, setPasscode] = useState('');
@@ -37,14 +81,7 @@ export function LoginFlow({ onDone }: { onDone?: () => void }) {
   }
 
   if (codes) {
-    return (
-      <div className="ib-auth" role="region" aria-label="Recovery codes">
-        <h3 className="ib-auth-title">Save your recovery codes</h3>
-        <p className="ib-note">Each code works once if you lose the authenticator. They are shown only now.</p>
-        <ol className="ib-codes">{codes.map((c) => <li key={c}><code>{c}</code></li>)}</ol>
-        <div className="ib-actions"><button className="ib-btn ib-primary" onClick={() => { setCodes(null); void refreshAuth().then(() => onDone?.()); }}>I saved them</button></div>
-      </div>
-    );
+    return <RecoveryCodes codes={codes} onSaved={() => { setCodes(null); void refreshAuth().then(() => onDone?.()); }} />;
   }
 
   if (ticket) {

@@ -1,13 +1,16 @@
 // Macro card, micro rows, chips and the inline cascade confirm (mockups 02, 03, 05).
 import { Check } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { dueLabel, linkLabel, microSuffix, safeHref, shortDate } from './format';
+import { ApiError } from './api';
 import { Menu } from './Menu';
 import type { Item, Macro } from './types';
 
 export interface CardActions {
   open(id: string): void;
   complete(item: Item, expectedOpen: number): Promise<void>;
+  /** Adds a task under a goal. Rejects if the server refuses, so the form can keep the text. */
+  addTask(goal: Item, title: string): Promise<void>;
   reopen(item: Item): Promise<void>;
   assign(item: Item, to: string | null): Promise<void>;
   priority(item: Item, p: number): Promise<void>;
@@ -46,15 +49,38 @@ function MicroRow({ m, parent, onOpen }: { m: Item; parent: string; onOpen: (id:
   );
 }
 
-export function CascadeConfirm({ item, openMicros, onConfirm, onCancel, busy }: {
-  item: Item; openMicros: number; onConfirm: () => void; onCancel: () => void; busy: boolean;
+export function AddTask({ goal, act, onDone, autoFocus }: { goal: Item; act: CardActions; onDone?: () => void; autoFocus?: boolean }) {
+  const [title, setTitle] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    act.addTask(goal, title.trim())
+      .then(() => { setTitle(''); onDone?.(); })
+      .catch((x) => setError(x instanceof ApiError ? x.message : 'Could not add the task.'))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <>
+      <form className="ib-row-form" onSubmit={submit} aria-label={`Add a task to ${goal.id}`}>
+        <input aria-label="New task" placeholder="New task" value={title} maxLength={200} required autoFocus={autoFocus} onChange={(e) => setTitle(e.target.value)} />
+        <button className="ib-btn" disabled={busy || !title.trim()}>Add task</button>
+      </form>
+      {error && <p className="ib-error" role="alert">{error}</p>}
+    </>
+  );
+}
+
+export function CascadeConfirm({ item, openMicros, noMicros, onConfirm, onCancel, busy }: {
+  item: Item; openMicros: number; noMicros: boolean; onConfirm: () => void; onCancel: () => void; busy: boolean;
 }) {
   return (
     <div className="ib-confirm" role="alertdialog" aria-labelledby={`cc-${item.id}`} aria-describedby={`ccd-${item.id}`}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } }}>
       <div className="ib-title" id={`cc-${item.id}`}>Complete {item.id}?</div>
       <p className="ib-note ib-t1" id={`ccd-${item.id}`}>
-        {openMicros > 0 ? `${openMicros} micro task${openMicros === 1 ? ' is' : 's are'} still wip.` : 'Everything under it is done.'}
+        {openMicros > 0 ? `${openMicros} micro task${openMicros === 1 ? ' is' : 's are'} still wip.` : item.kind === 'micro' ? 'This marks the task as done.' : noMicros ? 'This goal has no tasks.' : 'Everything under it is done.'}
       </p>
       <div className="ib-actions">
         <button type="button" className="ib-btn ib-primary" autoFocus disabled={busy} onClick={onConfirm}>
@@ -66,8 +92,8 @@ export function CascadeConfirm({ item, openMicros, onConfirm, onCancel, busy }: 
   );
 }
 
-export function ActionBar({ item, micros, agents, act, onAsk }: {
-  item: Item; micros: Item[]; agents: string[]; act: CardActions; onAsk: () => void;
+export function ActionBar({ item, micros, agents, act, onAsk, onAddTask }: {
+  item: Item; micros: Item[]; agents: string[]; act: CardActions; onAsk: () => void; onAddTask?: () => void;
 }) {
   if (item.state === 'complete') {
     return <div className="ib-actions"><button type="button" className="ib-btn" onClick={() => void act.reopen(item)}>Re-open</button></div>;
@@ -79,9 +105,12 @@ export function ActionBar({ item, micros, agents, act, onAsk }: {
       options={[{ value: '', label: 'Unassigned', selected: !item.assignee }, ...agents.map((a) => ({ value: a, label: a, selected: item.assignee === a }))]}
       onPick={(v) => void act.assign(item, v || null)} />
   );
+  const add = onAddTask && item.kind === 'macro' && <button type="button" className="ib-btn" onClick={onAddTask}>Add task</button>;
   if (planning) {
     return (
       <div className="ib-actions">
+        {add}
+        <button type="button" className="ib-btn" onClick={onAsk}>Complete...</button>
         <button type="button" className="ib-btn" onClick={() => void act.seen(item)}>Got it</button>
         <Menu label="Snooze" ariaLabel={`Snooze ${item.id}`} options={[{ value: '1', label: '1 day' }, { value: '7', label: '7 days' }]}
           onPick={(v) => void act.snooze(item, v === '7' ? 7 : 1)} />
@@ -92,6 +121,7 @@ export function ActionBar({ item, micros, agents, act, onAsk }: {
   return (
     <div className="ib-actions">
       <button type="button" className="ib-btn ib-primary" onClick={onAsk}>Complete...</button>
+      {add}
       {item.ready === 1 && allDone
         ? <button type="button" className="ib-btn ib-warn" onClick={() => void act.sendBack(item)}>Send back</button>
         : <>
@@ -109,6 +139,7 @@ export function MacroCard({ m, now, agents, act, showState, compact }: {
   m: Macro; now: number; agents: string[]; act: CardActions; showState?: boolean; compact?: boolean;
 }) {
   const [asking, setAsking] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const done = m.state === 'complete';
   const openMicros = m.micros.filter((x) => x.state === 'wip').length;
@@ -140,10 +171,11 @@ export function MacroCard({ m, now, agents, act, showState, compact }: {
         <p className="ib-note">New goal from {m.created_by} - no micro tasks yet - counts in the badge until planned or assigned</p>
       )}
       {!done && allDone && !compact && <p className="ib-note">All micros complete - only the owner can complete the goal</p>}
+      {!compact && !done && adding && <AddTask goal={m} act={act} autoFocus onDone={() => setAdding(false)} />}
       {!compact && (asking
-        ? <CascadeConfirm item={m} openMicros={openMicros} busy={busy} onCancel={() => setAsking(false)}
+        ? <CascadeConfirm item={m} openMicros={openMicros} noMicros={m.micros.length === 0} busy={busy} onCancel={() => setAsking(false)}
             onConfirm={() => { setBusy(true); void act.complete(m, openMicros).finally(() => { setBusy(false); setAsking(false); }); }} />
-        : (!showState || done) && <ActionBar item={m} micros={m.micros} agents={agents} act={act} onAsk={() => setAsking(true)} />)}
+        : (!showState || done) && <ActionBar item={m} micros={m.micros} agents={agents} act={act} onAsk={() => setAsking(true)} onAddTask={() => setAdding(!adding)} />)}
     </article>
   );
 }

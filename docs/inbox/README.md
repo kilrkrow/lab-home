@@ -1,5 +1,18 @@
 # Inbox
 
+## Owner panel fixes (v0.3.1)
+
+- **Add task** on a goal's card and on the goal itself. The API could do this already.
+- **Complete...** also shows on a goal with no tasks and no assignee.
+- Goals that have a project show in the list again. In v0.3.0 a list request without a project
+  filter returned only goals with no project.
+- First-time setup shows the recovery codes. Before this, the panel switched to the inbox first.
+- **New recovery codes** in the account menu replaces all codes. It asks for the passcode and an
+  unused 6-digit code, and wrong tries count towards the same lockout as logins.
+- `node scripts/inbox-try.mjs` runs the panel on your own PC with made-up data.
+
+The database is unchanged (schema 2).
+
 ## S3: agent access (v0.3.0)
 
 Agents get their own bearer tokens (`inbox token-issue | token-list | token-revoke`), limited by

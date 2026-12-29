@@ -129,6 +129,9 @@ function ok<T>(data: T): Envelope<T>         { return { ok: true,  stale: false,
 function stale<T>(data: T): Envelope<T>      { return { ok: false, stale: true,  ts: Date.now(), data }; }
 function fail<T>(error: string): Envelope<T> { return { ok: false, stale: true,  ts: null, data: null, error }; }
 
+/** Public hosts whose certificate is always checked. LAN services mostly use self-signed certs. */
+const TLS_VERIFIED_HOSTS = new Set(['api.github.com']);
+
 // ─── raw HTTP fetch (Node built-in, no deps) ──────────────────────────────────
 interface FetchOpts {
   method?: string;
@@ -160,7 +163,7 @@ function rawFetch(url: string, opts: FetchOpts = {}): Promise<{ status: number; 
       path: u.pathname + u.search,
       method: opts.method || 'GET',
       headers: reqHeaders,
-      rejectUnauthorized: opts.rejectUnauthorized ?? false,  // UniFi uses self-signed certs
+      rejectUnauthorized: TLS_VERIFIED_HOSTS.has(u.hostname) || (opts.rejectUnauthorized ?? false),
     };
 
     const mod = isHttps ? https : http;
